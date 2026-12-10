@@ -2,6 +2,7 @@
 // so only Node calls it (the line list); Kentkart answers any origin, so the browser engine
 // (src/engine/worker.ts) calls it directly too.
 
+import { KENTKART_CLIENT_TOKEN } from './defaults.ts'
 import { platform } from './platform.ts'
 
 const ADANA = 'https://akillikentapi.adana.bel.tr/api'
@@ -139,8 +140,7 @@ export type KkPath = {
 type KkResult = { result?: { code: number; message: string } }
 
 async function kentkart<T extends KkResult>(path: string, params: Record<string, string>): Promise<T> {
-  const token = env('KENTKART_TOKEN')
-  if (!token) throw new Error('Kentkart anahtarı (KENTKART_TOKEN) tanımlı değil.')
+  const token = env('KENTKART_TOKEN') || KENTKART_CLIENT_TOKEN
   const url = new URL(`${KENTKART}/${path}`)
   url.search = new URLSearchParams({ region: REGION, lang: 'tr', authType: '3', token, ...params }).toString()
   let lastError: unknown

@@ -2,9 +2,10 @@
 # night so line shapes and timetables stay fresh.
 #
 # No server is needed: the engine runs in the visitor's browser (src/engine/) and asks
-# Kentkart directly. Repository secrets (Settings → Secrets and variables → Actions):
-#   KENTKART_TOKEN   required: the Kentkart client token the browser uses for live data
-#   ADANA_EMAIL, ADANA_PASSWORD   optional: refresh the line list (else public/data/routes.json)
+# Kentkart directly, with the client token in server/defaults.ts. Optional repository
+# secrets (Settings → Secrets and variables → Actions):
+#   KENTKART_TOKEN                another Kentkart token instead of the built-in one
+#   ADANA_EMAIL, ADANA_PASSWORD   refresh the line list (else public/data/routes.json)
 name: GitHub Pages
 
 on:
@@ -37,11 +38,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Check the Kentkart token
-        if: env.KENTKART_TOKEN == ''
-        run: echo "::warning::KENTKART_TOKEN secret is missing; the site will load but show no live buses."
       - name: Refresh line data (shapes, stops, timetables)
-        if: env.KENTKART_TOKEN != ''
         # The committed public/data/ is used if this fails.
         continue-on-error: true
         run: npm run data

@@ -10,7 +10,7 @@ Adana otobüslerini canlı takip eden, mobil ve masaüstü uyumlu web uygulamas�
 ## Çalıştırma
 
 ```bash
-cp .env.example .env   # ADANA_EMAIL, ADANA_PASSWORD, KENTKART_TOKEN değerlerini doldur
+cp .env.example .env   # isteğe bağlı: ADANA_EMAIL, ADANA_PASSWORD (hat listesini Adana API'sinden yenilemek için)
 npm install
 npm run dev            # http://localhost:5173 (API aynı sunucuda: /api/*)
 ```
@@ -28,7 +28,8 @@ Node 24+ gerekir (sunucu TypeScript dosyalarını doğrudan çalıştırır ve y
 
 | Değişken | Ne işe yarar |
 | --- | --- |
-| `ADANA_EMAIL`, `ADANA_PASSWORD`, `KENTKART_TOKEN` | Upstream API'ler (zorunlu) |
+| `ADANA_EMAIL`, `ADANA_PASSWORD` | Adana API'si (hat listesi). Yoksa `public/data/routes.json` kullanılır |
+| `KENTKART_TOKEN` | *İsteğe bağlı.* Kentkart anahtarı; boşsa koddaki istemci anahtarı (`server/defaults.ts`) kullanılır |
 | `PORT` | Üretim sunucusunun portu (varsayılan 8787) |
 | `TOMTOM_KEY` | *İsteğe bağlı.* Verilirse haritaya TomTom trafik akış karoları eklenir (ücretsiz katmanda günde ~50.000 karo). Verilmezse yalnızca otobüslerden ölçülen trafik gösterilir. |
 | `COLLECTOR=off` | Arka plan toplayıcıyı kapatır: yalnızca o an açık olan hatlar yoklanır (daha az istek, daha az öğrenme) |
@@ -36,7 +37,7 @@ Node 24+ gerekir (sunucu TypeScript dosyalarını doğrudan çalıştırır ve y
 | `CORS_ORIGINS` | API'yi çağırabilecek başka siteler, virgülle (örn. `https://kullanici.github.io`). Arayüz ayrı yerde (GitHub Pages) yayınlanıyorsa gerekli |
 | `VITE_API_BASE` | *Derleme sırasında.* Arayüzün kullanacağı API adresi; boşsa sayfayı sunan sunucu kullanılır |
 | `VITE_ENGINE=browser` | *Derleme sırasında.* Sunucusuz derleme: motor tarayıcıda çalışır (GitHub Pages) |
-| `VITE_KENTKART_TOKEN` | *Derleme sırasında, sunucusuz derlemede.* Tarayıcının Kentkart'a gönderdiği anahtar |
+| `VITE_KENTKART_TOKEN` | *Derleme sırasında, isteğe bağlı.* Tarayıcının Kentkart'a göndereceği başka bir anahtar |
 
 ## GitHub Pages'te yayınlama (sunucusuz)
 
@@ -49,13 +50,9 @@ Uygulama sunucu olmadan da çalışır. Statik derlemede (`VITE_ENGINE=browser`)
 - **Öğrenilen veriler** (durak arası süreler, molalar, yol hızları) ziyaretçinin cihazında, IndexedDB'de tutulur; site o cihazda kullanıldıkça tahminler iyileşir. Sunuculu kurulumdaki gibi 7/24 ve herkes için ortak öğrenme yoktur.
 - Motor yalnızca bakılan hatları (şehir haritası açıkken tüm hatları) yoklar; sekme arka plandayken durur.
 
-Kurulum:
+Kurulum: depoda *Settings → Pages → Source* = **GitHub Actions**; başka bir şey gerekmez. `.github/workflows/pages.yml` her `main` gönderiminde ve her gece 03:30'da güzergâh/tarife verisini yenileyip siteyi yayınlar.
 
-1. Depoda *Settings → Pages → Source* = **GitHub Actions**.
-2. *Settings → Secrets and variables → Actions → New repository secret*: **`KENTKART_TOKEN`** (zorunlu; mobil uygulamanın kullandığı Kentkart istemci anahtarı). İsteğe bağlı `ADANA_EMAIL` / `ADANA_PASSWORD`: hat listesini her derlemede yeniler.
-3. `.github/workflows/pages.yml` her `main` gönderiminde ve her gece 03:30'da güzergâh/tarife verisini yenileyip siteyi yayınlar.
-
-> Kentkart anahtarı tarayıcıda çalıştığı için sitenin JavaScript dosyasında görünür (mobil uygulamada da öyledir). Adana e-posta/şifresi ise yalnızca GitHub gizli değişkeninde durur, siteye girmez.
+Kentkart istemci anahtarı (mobil uygulamanın kullandığının aynısı) `server/defaults.ts` içindedir; gizli değildir, çünkü siteyi açan her tarayıcı onu gönderir. İsteğe bağlı depo gizli değişkenleri: `KENTKART_TOKEN` (başka bir anahtar kullanmak için), `ADANA_EMAIL` / `ADANA_PASSWORD` (hat listesini her derlemede yenilemek için; yoksa `public/data/routes.json` kullanılır). Adana hesap bilgileri siteye hiçbir zaman girmez.
 
 İstenirse arayüz yine bir sunucuya bağlanabilir: `VITE_API_BASE=https://sunucu-adresi` ile derle, sunucuda `CORS_ORIGINS` ayarla.
 

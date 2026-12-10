@@ -2,7 +2,7 @@
 // without a server (GitHub Pages):
 //   routes.json   the line list (Adana API; needs ADANA_EMAIL/ADANA_PASSWORD, else the
 //                 published copy is kept)
-//   network.json  every line's shape, stops and timetable (Kentkart; needs KENTKART_TOKEN)
+//   network.json  every line's shape, stops and timetable (Kentkart)
 //   stops.json    the stop catalogue built from them
 //
 // Run: npm run data   (reads .env; lines fetched in the last 6 hours come from .cache/)
@@ -28,14 +28,10 @@ if (!routes.length) throw new Error('Hat listesi boş.')
 write('routes', routes)
 
 await loadSavedNetwork()
-if (process.env.KENTKART_TOKEN?.trim()) {
-  let done = 0
-  await refreshNetwork(() => {
-    if (++done % 25 === 0) console.log(`  ${done} hat yönü alındı`)
-  })
-} else {
-  console.warn('KENTKART_TOKEN yok: kayıtlı ağ verisi kullanılıyor.')
-}
+let done = 0
+await refreshNetwork(() => {
+  if (++done % 25 === 0) console.log(`  ${done} hat yönü alındı`)
+})
 
 const network = networkSnapshot()
 const keys = new Set(routes.flatMap((r) => r.directions.map((d) => `${r.code}|${d.dir}`)))
