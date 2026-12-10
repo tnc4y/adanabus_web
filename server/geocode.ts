@@ -4,6 +4,7 @@
 // not sent anywhere).
 
 import type { Place } from '../src/lib/types.ts'
+import { platform } from './platform.ts'
 
 const ENDPOINT = 'https://photon.komoot.io/api/'
 const BBOX = '34.95,36.75,35.75,37.25' // minLon,minLat,maxLon,maxLat
@@ -37,7 +38,8 @@ export async function geocode(query: string): Promise<Place[]> {
   const timer = setTimeout(() => controller.abort(), 8000)
   let json: { features?: PhotonFeature[] }
   try {
-    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json', 'User-Agent': 'adanabus-web (self-hosted transit app)' } })
+    const ua = platform().userAgent
+    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json', ...(ua ? { 'User-Agent': ua } : {}) } })
     if (!res.ok) throw new Error(`Adres araması yapılamadı (${res.status})`)
     json = (await res.json()) as { features?: PhotonFeature[] }
   } finally {

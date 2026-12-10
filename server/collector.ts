@@ -7,18 +7,20 @@
 //   the line has buses out          every 30 s (COLLECT_INTERVAL)
 //   a departure is near / the other direction is running   every 60 s
 //   otherwise                       every 5 min
-// COLLECTOR=off limits it to lines people are looking at (and the city map while open).
+// In "demand" mode (COLLECTOR=off on the server, always in the browser) it polls only the
+// lines someone is looking at, and every line while the city map is open.
 
 import { atClock, scheduleDay } from './clock.ts'
 import { activeOn, ingest, sweepFleet } from './fleet.ts'
-import { allKeys, fetchGeometry, geometryOf, loadSavedNetwork, partnerOf, refreshNetwork, SHAPE_MAX_AGE } from './network.ts'
+import { allKeys, fetchGeometry, geometryOf, loadSavedNetwork, partnerOf, refreshNetwork, shapeMaxAge } from './network.ts'
+import { platform } from './platform.ts'
 import { store } from './store.ts'
 import { sweepTracks } from './tracker.ts'
 import { flushTraffic, sweepTraffic } from './traffic.ts'
 import { kk } from './upstream.ts'
 
-const MODE: 'full' | 'demand' = process.env.COLLECTOR?.trim() === 'off' ? 'demand' : 'full'
-const ACTIVE_EVERY = Math.max(15, Number(process.env.COLLECT_INTERVAL) || 30) * 1000
+const mode = () => platform().background.mode
+const activeEvery = () => Math.max(15_000, platform().background.activeEvery)
 const WATCHED_EVERY = 10_000
 const NEAR_EVERY = 60_000
 const QUIET_EVERY = 5 * 60_000
@@ -33,6 +35,12 @@ let citySeen = 0
 let networkReady = false
 let pollsTotal = 0
 let pollErrors = 0
+let paused = false
+
+/** Stops polling while nobody can see the page (the browser tab is hidden). */
+export function setPaused(value: boolean) {
+  paused = value
+}
 
 export function watch(key: string) {
   const now = Date.now()
@@ -46,7 +54,7 @@ export function cityWanted() {
 
 function intervalFor(key: string, count: number, now: number): number {
   if (now - (watched.get(key) ?? 0) < 2 * 60_000) return WATCHED_EVERY
-  if (count > 0) return ACTIVE_EVERY
+  if (count > 0) return activeEvery()
   const geo = geometryOf(key)
   if (geo) {
     const partner = partnerOf(geo)
@@ -68,7 +76,7 @@ export function pollLine(key: string): Promise<void> {
     const [route, dir] = key.split('|') as [string, '0' | '1']
     let geo = geometryOf(key)
     let buses
-    if (!geo || Date.now() - geo.fetchedAt > SHAPE_MAX_AGE) {
+    if (!geo || Date.now() - geo.fetchedAt > shapeMaxAge()) {
       const got = await fetchGeometry(route, dir)
       if (!got) {
         due.set(key, Date.now() + QUIET_EVERY)
@@ -96,8 +104,9 @@ export function pollLine(key: string): Promise<void> {
 }
 
 function tick() {
+  if (paused) return
   const now = Date.now()
-  const wantAll = MODE === 'full' || now - citySeen < 3 * 60_000
+  const wantAll = mode() === 'full' || now - citySeen < 3 * 60_000
   const ready = keys
     .filter((k) => (due.get(k) ?? 0) <= now && !inflight.has(k))
     .filter((k) => now - (watched.get(k) ?? 0) < 2 * 60_000 || (wantAll && (networkReady || geometryOf(k))))
@@ -114,14 +123,14 @@ export function warming(): boolean {
 }
 
 export function collectorStatus() {
-  return { mode: MODE, lines: keys.length, polled: polledOnce.size, polls: pollsTotal, errors: pollErrors, inflight: inflight.size, networkReady }
+  return { mode: mode(), lines: keys.length, polled: polledOnce.size, polls: pollsTotal, errors: pollErrors, inflight: inflight.size, networkReady }
 }
 
 /** Starts the background work once per process (a dev-server restart replaces the old one). */
 export function startBackground() {
   const g = globalThis as { __adanabusStop?: () => void }
   g.__adanabusStop?.()
-  loadSavedNetwork()
+  const saved = loadSavedNetwork()
 
   const refreshKeys = async () => {
     try {
@@ -132,6 +141,11 @@ export function startBackground() {
   }
   const refresh = async () => {
     await refreshKeys()
+    await saved
+    if (!platform().background.refreshNetwork) {
+      networkReady = true
+      return
+    }
     try {
       await refreshNetwork((geo, buses) => {
         const now = Date.now()
@@ -162,7 +176,7 @@ export function startBackground() {
     setInterval(() => void refresh(), 60 * 60_000),
     setInterval(() => store.prune(), 24 * 3600_000),
   ]
-  for (const t of timers) t.unref?.()
+  for (const t of timers) (t as { unref?: () => void }).unref?.()
   g.__adanabusStop = () => {
     for (const t of timers) clearInterval(t)
     flushTraffic()

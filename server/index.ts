@@ -1,5 +1,5 @@
 // Production server: serves the built app (dist/) and the /api/* proxy.
-// Run with: npm run build && npm start   (Node 22.18+ runs this TypeScript directly)
+// Run with: npm run build && npm start   (Node 24+ runs this TypeScript directly)
 
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -7,8 +7,9 @@ import path from 'node:path'
 
 import { handleApi } from './api.ts'
 import { startBackground, stopBackground } from './collector.ts'
+import { setupNode } from './node.ts'
 
-if (existsSync('.env')) process.loadEnvFile('.env')
+setupNode()
 startBackground()
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

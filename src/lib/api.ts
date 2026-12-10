@@ -4,14 +4,26 @@ import type { CitySnapshot, LineDetail, NearbyStop, Place, PlanResult, RouteInfo
 
 /**
  * Where the API lives. Empty: the same server that serves the page (`npm run dev`, `npm start`).
- * For a static build (GitHub Pages) set VITE_API_BASE to the server, e.g. https://api.example.com.
+ * A page served elsewhere can point at a server with VITE_API_BASE, e.g. https://api.example.com.
  */
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '').trim().replace(/\/+$/, '')
+
+/**
+ * VITE_ENGINE=browser: no server at all. The engine runs in a Web Worker in the page and
+ * talks to Kentkart directly (src/engine/). Used for the GitHub Pages build.
+ */
+const IN_BROWSER = import.meta.env.VITE_ENGINE === 'browser'
 
 /** Absolute address of an API path (map tile URLs must be absolute). */
 export const apiUrl = (path: string) => `${API_BASE || location.origin}${path}`
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (IN_BROWSER) {
+    const { engineRequest } = await import('@/engine/client')
+    const r = await engineRequest(path, signal)
+    if (r.status >= 400) throw new Error((r.body as { error?: string } | null)?.error ?? `Hata (${r.status})`)
+    return r.body as T
+  }
   const res = await fetch(apiUrl(path), { signal, headers: { Accept: 'application/json' } })
   if (!res.ok) {
     let message = `Sunucu hatası (${res.status})`

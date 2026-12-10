@@ -4,7 +4,8 @@ Adana otobüslerini canlı takip eden, mobil ve masaüstü uyumlu web uygulamas�
 
 - **Arayüz:** React 19 + Tailwind CSS v4 + [Liquid Glass UI](https://liquidglass.onemorethink.dev) (WebGL2 cam bileşenler; tema geçişi `sweepPage` dalgasıyla)
 - **Harita:** MapLibre GL + [OpenFreeMap](https://openfreemap.org) vektör karoları (ücretsiz, API anahtarı ve kullanım sınırı yok). Açık temada *Positron*, koyu temada *Dark* stili.
-- **Sunucu:** Node proxy'si + veri toplayıcı (`server/`). Kimlik bilgileri yalnızca sunucuda durur; Adana API'si zaten yalnızca kendi sitesine CORS izni verdiği için tarayıcıdan doğrudan çağrılamaz. Sunucu çalıştığı sürece tüm hatların otobüslerini izler; durak arası süreleri, trafiği, seferleri ve molaları Node'un yerleşik SQLite'ına (`node:sqlite`, `.cache/adanabus.db`) kaydeder.
+- **Motor:** `server/` altındaki kod iki yerde çalışabilir: bir Node sunucusunda (7/24 veri toplar) ya da sunucusuz yayında tarayıcının içinde (aşağıya bak).
+- **Sunucu (isteğe bağlı):** Node proxy'si + veri toplayıcı (`server/`). Kimlik bilgileri yalnızca sunucuda durur; Adana API'si zaten yalnızca kendi sitesine CORS izni verdiği için tarayıcıdan doğrudan çağrılamaz. Sunucu çalıştığı sürece tüm hatların otobüslerini izler; durak arası süreleri, trafiği, seferleri ve molaları Node'un yerleşik SQLite'ına (`node:sqlite`, `.cache/adanabus.db`) kaydeder.
 
 ## Çalıştırma
 
@@ -34,16 +35,29 @@ Node 24+ gerekir (sunucu TypeScript dosyalarını doğrudan çalıştırır ve y
 | `COLLECT_INTERVAL` | Otobüsü olan hatların yoklama aralığı, saniye (varsayılan 30, en az 15) |
 | `CORS_ORIGINS` | API'yi çağırabilecek başka siteler, virgülle (örn. `https://kullanici.github.io`). Arayüz ayrı yerde (GitHub Pages) yayınlanıyorsa gerekli |
 | `VITE_API_BASE` | *Derleme sırasında.* Arayüzün kullanacağı API adresi; boşsa sayfayı sunan sunucu kullanılır |
+| `VITE_ENGINE=browser` | *Derleme sırasında.* Sunucusuz derleme: motor tarayıcıda çalışır (GitHub Pages) |
+| `VITE_KENTKART_TOKEN` | *Derleme sırasında, sunucusuz derlemede.* Tarayıcının Kentkart'a gönderdiği anahtar |
 
-## GitHub Pages'te yayınlama
+## GitHub Pages'te yayınlama (sunucusuz)
 
-GitHub Pages yalnızca statik dosya sunar; `server/` (API vekili, veri toplayıcı, SQLite, rota planlayıcı) orada çalışamaz. Bu yüzden uygulama ikiye ayrılır:
+Canlı site: **https://tnc4y.github.io/adanabus_web/**
 
-1. **Arayüz → GitHub Pages.** `.github/workflows/pages.yml` her `main` gönderiminde derleyip yayınlar. Depoda *Settings → Pages → Source* "GitHub Actions" olmalı.
-2. **Sunucu → Node 24 çalıştırabilen bir yer** (VPS, kendi bilgisayarın + tünel ya da Node destekleyen bir barındırma): `npm ci && npm run build && npm start`. Sunucunun `.env` dosyasına `CORS_ORIGINS=https://<kullanıcı-adı>.github.io` ekle. Sunucu **https** üzerinden erişilebilir olmalı (Pages https'dir; tarayıcı http API'yi engeller). Toplayıcı sürekli açık kalmalı ve `.cache/` kalıcı bir diskte durmalı ki öğrenilen veriler kaybolmasın.
-3. Depoda *Settings → Secrets and variables → Actions → Variables* altına `API_BASE` = sunucunun adresi (örn. `https://adanabus-api.ornek.com`) ekle ve iş akışını yeniden çalıştır.
+Uygulama sunucu olmadan da çalışır. Statik derlemede (`VITE_ENGINE=browser`) sunucudaki motorun aynısı (`server/`: toplayıcı, araç durumları, varış tahmini, trafik, rota planlayıcı) ziyaretçinin tarayıcısında, bir **Web Worker** içinde çalışır (`src/engine/`):
 
-Kimlik bilgileri (`ADANA_*`, `KENTKART_TOKEN`) yalnızca sunucunun `.env` dosyasında durur; Pages derlemesine girmez. Aynı derleme (`base: './'`, hash yönlendirme) hem alan adının kökünde hem `/<depo-adı>/` altında çalışır.
+- **Canlı otobüsler ve durak varışları** doğrudan Kentkart'tan gelir; Kentkart her siteye CORS izni veriyor. (Kentkart'ın Cloudflare koruması `http://localhost` kaynaklı istekleri 403 ile reddeder; bu yüzden statik derleme yerelde canlı veri göstermez, `github.io` üzerinde gösterir. Yerelde geliştirme için `npm run dev` kullan.)
+- **Hat listesi, güzergâhlar, duraklar ve sefer saatleri** sitenin içindeki `public/data/` dosyalarından başlar (`npm run data` üretir). Adana API'si tarayıcıya izin vermediği için hat listesi böyle taşınır.
+- **Öğrenilen veriler** (durak arası süreler, molalar, yol hızları) ziyaretçinin cihazında, IndexedDB'de tutulur; site o cihazda kullanıldıkça tahminler iyileşir. Sunuculu kurulumdaki gibi 7/24 ve herkes için ortak öğrenme yoktur.
+- Motor yalnızca bakılan hatları (şehir haritası açıkken tüm hatları) yoklar; sekme arka plandayken durur.
+
+Kurulum:
+
+1. Depoda *Settings → Pages → Source* = **GitHub Actions**.
+2. *Settings → Secrets and variables → Actions → New repository secret*: **`KENTKART_TOKEN`** (zorunlu; mobil uygulamanın kullandığı Kentkart istemci anahtarı). İsteğe bağlı `ADANA_EMAIL` / `ADANA_PASSWORD`: hat listesini her derlemede yeniler.
+3. `.github/workflows/pages.yml` her `main` gönderiminde ve her gece 03:30'da güzergâh/tarife verisini yenileyip siteyi yayınlar.
+
+> Kentkart anahtarı tarayıcıda çalıştığı için sitenin JavaScript dosyasında görünür (mobil uygulamada da öyledir). Adana e-posta/şifresi ise yalnızca GitHub gizli değişkeninde durur, siteye girmez.
+
+İstenirse arayüz yine bir sunucuya bağlanabilir: `VITE_API_BASE=https://sunucu-adresi` ile derle, sunucuda `CORS_ORIGINS` ayarla.
 
 ## Ekranlar
 
@@ -146,7 +160,11 @@ server/traffic.ts  Otobüslerden trafik ölçümü
 server/eta.ts      Öğrenilen durak arası süreler ve varış tahmini
 server/planner.ts  Aktarmalı rota planlayıcı (RAPTOR)
 server/collector.ts  Arka plan yoklayıcı
-server/store.ts    SQLite kayıtları
+server/store.ts    Öğrenilen veriler (arka uç: server/sqlite.ts ya da tarayıcıda bellek + IndexedDB)
+server/platform.ts Motorun çalıştığı yere bağlı kısımlar (Node: server/node.ts, tarayıcı: src/engine/worker.ts)
+server/routes.ts   /api/* yanıtları (HTTP'den bağımsız); server/api.ts bunu HTTP'ye sarar
+src/engine/        Sunucusuz yayın: tarayıcıdaki motor (Web Worker) ve istemcisi
+scripts/build-data.ts  public/data/ (hat listesi, ağ, duraklar) üretir: npm run data
 src/components/liquid-glass/   Liquid Glass UI (shadcn ile kuruldu, dosyalar değiştirilmeden)
 ```
 

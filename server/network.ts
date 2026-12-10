@@ -1,20 +1,16 @@
 // The network: every line in both directions (shape, ordered stops, timetable), the stop
 // catalogue built from them, and a spatial index of stops for "what is near here".
 // Shapes change rarely, so they are fetched once and refreshed every few hours; the
-// whole network is kept on disk so a restart does not have to fetch ~200 lines again.
-
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
+// whole network is saved (platform.save) so a restart does not have to fetch ~200 lines again.
 
 import { distance, polyline, project, type LatLng, type Polyline } from '../src/lib/geo.ts'
 import type { Direction, LineStop, RouteInfo, Schedule, Stop } from '../src/lib/types.ts'
+import { platform } from './platform.ts'
 import { adana, kk, pool, type KkBus, type KkPath } from './upstream.ts'
 import { cached, num, type Cached } from './util.ts'
 
-const CACHE_DIR = path.resolve(process.cwd(), '.cache')
-const NETWORK_FILE = path.join(CACHE_DIR, 'network.json')
-const STOPS_FILE = path.join(CACHE_DIR, 'stops.json')
-export const SHAPE_MAX_AGE = 6 * 3600_000
+/** How long a line's shape and timetable are trusted before they are fetched again. */
+export const shapeMaxAge = () => platform().background.shapeMaxAge
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
@@ -22,6 +18,8 @@ const routeCache = new Map<string, Cached<RouteInfo[]>>()
 
 export function loadRoutes(): Promise<RouteInfo[]> {
   return cached(routeCache, 'all', 30 * 60_000, async () => {
+    const own = platform().routes
+    if (own) return own()
     const raw = await adana.routes()
     const byCode = new Map<string, RouteInfo>()
     for (const r of raw) {
@@ -165,7 +163,7 @@ export async function geometry(route: string, dir: Direction): Promise<Geometry 
   const key = `${route}|${dir}`
   const have = geometries.get(key)
   if (have) {
-    if (Date.now() - have.fetchedAt > SHAPE_MAX_AGE) void fetchGeometry(route, dir).catch(() => {})
+    if (Date.now() - have.fetchedAt > shapeMaxAge()) void fetchGeometry(route, dir).catch(() => {})
     return have
   }
   return (await fetchGeometry(route, dir))?.geo ?? null
@@ -181,6 +179,9 @@ export function partnerOf(geo: Geometry): Geometry | null {
 }
 
 // ── Persistence ──────────────────────────────────────────────────────────────
+
+export type SavedNetwork = { version: number; savedAt: number; lines: SavedLine[] }
+export type SavedCatalog = { stops: Stop[]; updatedAt: number }
 
 type SavedLine = {
   route: string
@@ -199,10 +200,11 @@ function scheduleSave() {
     saveTimer = null
     saveNetwork()
   }, 30_000)
-  saveTimer.unref?.()
+  ;(saveTimer as { unref?: () => void }).unref?.()
 }
 
-export function saveNetwork() {
+/** The network as saved: every line with its points flattened. */
+export function networkSnapshot(): SavedNetwork {
   const lines: SavedLine[] = [...geometries.values()].map((g) => ({
     route: g.route,
     dir: g.dir,
@@ -212,33 +214,48 @@ export function saveNetwork() {
     points: g.line.points.flatMap((p) => [Number(p.lat.toFixed(6)), Number(p.lng.toFixed(6))]),
     stops: g.stops.map(({ along: _along, ...s }) => s),
   }))
+  return { version: 1, savedAt: Date.now(), lines }
+}
+
+export function saveNetwork() {
   try {
-    mkdirSync(CACHE_DIR, { recursive: true })
-    writeFileSync(NETWORK_FILE, JSON.stringify({ version: 1, savedAt: Date.now(), lines }))
+    platform().save('network', networkSnapshot())
   } catch {
-    // read-only disk: fine, it lives in memory
+    // nowhere to save: fine, it lives in memory
   }
   if (catalogDirty) rebuildCatalog()
 }
 
-let loaded = false
-export function loadSavedNetwork() {
-  if (loaded) return
-  loaded = true
-  try {
-    if (!existsSync(NETWORK_FILE)) return
-    const json = JSON.parse(readFileSync(NETWORK_FILE, 'utf8')) as { version: number; lines: SavedLine[] }
-    if (json.version !== 1) return
-    for (const l of json.lines) {
-      const points: LatLng[] = []
-      for (let i = 0; i + 1 < l.points.length; i += 2) points.push({ lat: l.points[i], lng: l.points[i + 1] })
-      const key = `${l.route}|${l.dir}`
-      geometries.set(key, build(key, l.route, l.dir, points, l.stops, l.schedule, l.headSign, l.fetchedAt))
+let loading: Promise<void> | null = null
+/** Loads the saved network and stop catalogue (once). Lines fetched meanwhile are kept. */
+export function loadSavedNetwork(): Promise<void> {
+  loading ??= (async () => {
+    try {
+      const saved = await platform().load<SavedCatalog>('stops')
+      if (saved?.stops?.length && !catalog) {
+        savedCatalog = saved
+        catalog = saved
+        index(saved.stops)
+      }
+    } catch {
+      // rebuilt from the lines
     }
-    catalogDirty = true
-  } catch {
-    // a broken file is simply rebuilt
-  }
+    try {
+      const json = await platform().load<SavedNetwork>('network')
+      if (!json || json.version !== 1) return
+      for (const l of json.lines) {
+        const key = `${l.route}|${l.dir}`
+        if (geometries.has(key)) continue
+        const points: LatLng[] = []
+        for (let i = 0; i + 1 < l.points.length; i += 2) points.push({ lat: l.points[i], lng: l.points[i + 1] })
+        geometries.set(key, build(key, l.route, l.dir, points, l.stops, l.schedule, l.headSign, l.fetchedAt))
+      }
+      catalogDirty = true
+    } catch {
+      // a broken file is simply rebuilt
+    }
+  })()
+  return loading
 }
 
 /** Fetches every line that is missing or old. Runs in the background at start-up. */
@@ -247,7 +264,7 @@ export async function refreshNetwork(onLine?: (geo: Geometry, buses: KkBus[]) =>
   const now = Date.now()
   const todo = keys.filter((k) => {
     const g = geometries.get(k)
-    return !g || now - g.fetchedAt > SHAPE_MAX_AGE
+    return !g || now - g.fetchedAt > shapeMaxAge()
   })
   await pool(todo, 3, async (key) => {
     const [route, dir] = key.split('|') as [string, Direction]
@@ -264,7 +281,9 @@ export async function refreshNetwork(onLine?: (geo: Geometry, buses: KkBus[]) =>
 
 // ── Stop catalogue and spatial index ─────────────────────────────────────────
 
-let catalog: { stops: Stop[]; updatedAt: number } | null = null
+let catalog: SavedCatalog | null = null
+/** The catalogue as it was saved: a guard against a badly incomplete rebuild. */
+let savedCatalog: SavedCatalog | null = null
 let catalogDirty = false
 const grid = new Map<string, Stop[]>()
 const CELL = 0.005 // ≈ 450–550 m
@@ -292,34 +311,22 @@ function rebuildCatalog() {
     }
   }
   if (byId.size === 0) return
-  const previous = readCatalogFile()
-  // Keep the old catalogue if this one looks badly incomplete (upstream hiccup).
+  // Keep the old catalogue if this one looks badly incomplete (upstream hiccup, or only a
+  // few lines known yet).
+  const previous = savedCatalog ?? catalog
   if (previous && byId.size < previous.stops.length * 0.6) return
   catalog = { stops: [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr')), updatedAt: Date.now() }
+  savedCatalog = catalog
   index(catalog.stops)
   try {
-    mkdirSync(CACHE_DIR, { recursive: true })
-    writeFileSync(STOPS_FILE, JSON.stringify(catalog))
+    platform().save('stops', catalog)
   } catch {
     // memory only
   }
 }
 
-function readCatalogFile(): { stops: Stop[]; updatedAt: number } | null {
-  try {
-    if (existsSync(STOPS_FILE)) return JSON.parse(readFileSync(STOPS_FILE, 'utf8'))
-  } catch {
-    // ignore
-  }
-  return null
-}
-
-export function stopCatalog(): { stops: Stop[]; updatedAt: number } | null {
+export function stopCatalog(): SavedCatalog | null {
   if (catalogDirty && geometries.size > 0) rebuildCatalog()
-  if (!catalog) {
-    catalog = readCatalogFile()
-    if (catalog) index(catalog.stops)
-  }
   return catalog
 }
 

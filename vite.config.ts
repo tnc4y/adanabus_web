@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
@@ -6,14 +5,15 @@ import { defineConfig, type Plugin } from 'vite'
 
 import { handleApi } from './server/api.ts'
 import { startBackground } from './server/collector.ts'
+import { setupNode } from './server/node.ts'
 
 /** Serves the local /api/* proxy from the dev server, so one `npm run dev` runs everything. */
 function apiPlugin(): Plugin {
   return {
     name: 'adanabus-api',
     configureServer(server) {
-      if (existsSync('.env')) process.loadEnvFile('.env')
       // The collector runs with the dev server (not during `vite build`).
+      setupNode()
       startBackground()
       server.middlewares.use((req, res, next) => {
         handleApi(req, res).then((handled) => !handled && next(), next)
@@ -27,6 +27,8 @@ export default defineConfig({
   // project path (/adanabus-web/). Routing is hash-based, so the page is always index.html.
   base: './',
   plugins: [react(), tailwindcss(), apiPlugin()],
+  // The browser engine (src/engine/worker.ts) is a module worker.
+  worker: { format: 'es' },
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, './src') },
   },
