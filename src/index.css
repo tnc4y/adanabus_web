@@ -1,0 +1,334 @@
+@import "tailwindcss";
+
+/* Dark mode follows the `dark` class on <html> (set by src/lib/theme.ts), and Liquid Glass reads it too. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --color-accent: #0a6cff;
+}
+
+:root {
+  --accent: #0a6cff;
+  --bg: #eef1f6;
+  --surface: rgb(255 255 255 / 0.8);
+  --surface-strong: rgb(255 255 255 / 0.94);
+  --hairline: rgb(15 23 42 / 0.08);
+  --text: #0f1729;
+  --muted: #5b6475;
+  --sheet-shadow: 0 -8px 40px rgb(15 23 42 / 0.14);
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root.dark {
+  --accent: #4b93ff;
+  --bg: #0b0d12;
+  --surface: rgb(20 23 31 / 0.76);
+  --surface-strong: rgb(22 25 33 / 0.95);
+  --hairline: rgb(255 255 255 / 0.08);
+  --text: #eef1f7;
+  --muted: #98a2b5;
+  --sheet-shadow: 0 -8px 40px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* A frosted panel: plain element (the glass is for controls), blurred over the map. */
+.panel {
+  background: var(--surface);
+  backdrop-filter: blur(28px) saturate(1.6);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  border: 1px solid var(--hairline);
+}
+
+.scroll-area {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(127 127 127 / 0.35) transparent;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Map markers ────────────────────────────────────────────────────────── */
+
+.maplibregl-map {
+  font-family: var(--font-sans);
+}
+.maplibregl-ctrl-attrib {
+  font-size: 10px;
+}
+.dark .maplibregl-ctrl-attrib {
+  background: rgb(20 23 31 / 0.7) !important;
+  color: #98a2b5;
+}
+.dark .maplibregl-ctrl-attrib a {
+  color: #c3cad8;
+}
+.dark .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
+/* Bus: a disc with the line number, and a nose that points where it is heading. */
+.bus {
+  width: 36px;
+  height: 36px;
+  cursor: pointer;
+  outline: none;
+}
+.bus-rot {
+  position: absolute;
+  inset: 0;
+  scale: var(--bus-scale, 1);
+  transition: transform 1.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.bus-nose {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  translate: -50% 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 10px solid var(--c);
+  filter: drop-shadow(0 -1px 0 rgb(255 255 255 / 0.9));
+}
+.bus-body {
+  position: absolute;
+  inset: 3px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--c);
+  color: #fff;
+  border: 2.5px solid #fff;
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.32);
+  font: 750 11px/1 var(--font-sans);
+  letter-spacing: -0.03em;
+  scale: var(--bus-scale, 1);
+  transition: scale 0.25s, box-shadow 0.25s, opacity 0.3s, filter 0.3s;
+}
+/* Five-digit lines (minibus routes such as 26003) get a pill instead of a disc. */
+.bus[data-long="true"] .bus-body {
+  inset: 5px -7px;
+  font-size: 9.5px;
+  letter-spacing: -0.04em;
+}
+.dark .bus-body {
+  border-color: #e9edf5;
+}
+.bus[data-state="stale"] .bus-body,
+.bus[data-state="offRoute"] .bus-body {
+  filter: grayscale(0.85);
+  opacity: 0.6;
+}
+.bus[data-state="stale"] .bus-nose,
+.bus[data-state="offRoute"] .bus-nose {
+  opacity: 0.4;
+}
+.bus[data-state="atStop"] .bus-body,
+.bus[data-state="stopped"] .bus-body {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent), 0 3px 10px rgb(0 0 0 / 0.32);
+}
+/* Phases from the collector: waiting at the first stop, stuck, crawling, leaving the route. */
+.bus[data-phase="terminal"] .bus-body {
+  box-shadow: 0 0 0 3px rgb(14 165 233 / 0.45), 0 3px 10px rgb(0 0 0 / 0.32);
+}
+.bus[data-phase="jam"] .bus-body {
+  box-shadow: 0 0 0 3.5px rgb(245 158 11 / 0.85), 0 3px 10px rgb(0 0 0 / 0.32);
+}
+.bus[data-phase="stuck"] .bus-body {
+  box-shadow: 0 0 0 3.5px rgb(239 68 68 / 0.9), 0 3px 10px rgb(0 0 0 / 0.32);
+  animation: stuck-ring 1.8s ease-in-out infinite;
+}
+.bus[data-phase="leaving"] .bus-body,
+.bus[data-phase="lost"] .bus-body,
+.bus[data-phase="arrived"] .bus-body {
+  filter: grayscale(0.9);
+  opacity: 0.55;
+}
+.bus[data-phase="leaving"] .bus-body {
+  border-style: dashed;
+}
+.bus[data-phase="lost"] .bus-nose,
+.bus[data-phase="leaving"] .bus-nose {
+  opacity: 0.3;
+}
+@keyframes stuck-ring {
+  50% {
+    box-shadow: 0 0 0 6px rgb(239 68 68 / 0.35), 0 3px 10px rgb(0 0 0 / 0.32);
+  }
+}
+
+/* Start (A) and end (B) of a planned journey. */
+.plan-pin {
+  width: 28px;
+  height: 37px;
+  pointer-events: none;
+}
+.plan-pin span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #0f172a;
+  border: 2.5px solid #fff;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+  color: #fff;
+  font: 800 13px/1 var(--font-sans);
+}
+.plan-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 10px solid #0f172a;
+}
+.plan-pin[data-end="B"] span {
+  background: var(--accent);
+}
+.plan-pin[data-end="B"]::after {
+  border-top-color: var(--accent);
+}
+
+.bus[data-selected="true"] .bus-body {
+  scale: calc(var(--bus-scale, 1) * 1.22);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 30%, transparent), 0 6px 18px rgb(0 0 0 / 0.38);
+}
+.bus[data-selected="true"] .bus-rot {
+  scale: calc(var(--bus-scale, 1) * 1.22);
+}
+.bus:focus-visible .bus-body {
+  box-shadow: 0 0 0 3px var(--accent), 0 3px 10px rgb(0 0 0 / 0.32);
+}
+.bus-speed {
+  /* Beside the disc, not under it: the nose points down when the bus heads south. */
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 10px);
+  translate: 0 -50%;
+  display: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgb(12 14 19 / 0.86);
+  color: #fff;
+  font: 650 10.5px/1.2 var(--font-sans);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.bus[data-selected="true"] .bus-speed:not(:empty) {
+  display: block;
+}
+
+.stop-pin {
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+}
+.stop-pin-dot {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #fff;
+  border: 5px solid var(--c);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.3);
+}
+.stop-pin-pulse {
+  position: absolute;
+  inset: -12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 30%, transparent);
+  animation: pulse 2.2s ease-out infinite;
+}
+
+.user-dot {
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+.user-dot-core {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #0a84ff;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+}
+.user-dot-halo {
+  position: absolute;
+  inset: -14px;
+  border-radius: 999px;
+  background: rgb(10 132 255 / 0.22);
+  animation: pulse 2.6s ease-out infinite;
+}
+
+@keyframes pulse {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgb(127 127 127 / 0.12);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.25), transparent);
+  animation: shimmer 1.4s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bus-rot,
+  .bus-body {
+    transition: none;
+    animation: none !important;
+  }
+  .stop-pin-pulse,
+  .user-dot-halo,
+  .skeleton::after {
+    animation: none;
+  }
+}

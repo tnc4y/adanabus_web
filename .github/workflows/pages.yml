@@ -1,0 +1,49 @@
+# Builds the web app and publishes it to GitHub Pages on every push to main.
+#
+# GitHub Pages only serves static files, so the API server (server/) must run elsewhere.
+# Set the repository variable API_BASE (Settings → Secrets and variables → Actions → Variables)
+# to that server's https address, e.g. https://adanabus-api.example.com, and list the Pages
+# origin (https://<user>.github.io) in the server's CORS_ORIGINS.
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_API_BASE: ${{ vars.API_BASE }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f6fa" />
+    <meta name="description" content="Adana otobüslerini canlı takip et: yakındaki duraklar, gelen otobüsler, hız ve varış süreleri." />
+    <title>AdanaBus — Canlı otobüs takibi</title>
+    <script>
+      // Set the theme before the first paint, so a dark page never flashes light.
+      try {
+        var t = localStorage.getItem('adanabus:theme')
+        var dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+        if (dark) { document.documentElement.classList.add('dark'); document.documentElement.style.colorScheme = 'dark' }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
