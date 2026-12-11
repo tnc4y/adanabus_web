@@ -31,7 +31,7 @@ async function getAdanaToken(force = false): Promise<string> {
   if (tokenPromise && !force) return tokenPromise
   const email = env('ADANA_EMAIL')
   const password = env('ADANA_PASSWORD')
-  if (!email || !password) throw new Error('ADANA_EMAIL ve ADANA_PASSWORD .env dosyasında tanımlı değil.')
+  if (!email || !password) throw new Error('Adana API hesabı (ADANA_EMAIL, ADANA_PASSWORD) tanımlı değil.')
   tokenPromise = (async () => {
     const res = await fetchWithTimeout(`${ADANA}/token`, {
       method: 'POST',

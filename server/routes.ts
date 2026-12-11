@@ -8,7 +8,7 @@ import type { Arrival, Direction, LineDetail, NearbyStop, PlannedArrival, StopAr
 import { cityWanted, collectorStatus, pollLine, warming, watch } from './collector.ts'
 import { busStatus, cityVehicles, departures, lastPolled, lineStats, lineVehicles, profileAt } from './fleet.ts'
 import { geocode } from './geocode.ts'
-import { allGeometries, geometry, geometryOf, loadRoutes, stopById, stopCatalog, stopsNear } from './network.ts'
+import { allGeometries, geometry, geometryOf, loadRoutes, loadSavedNetwork, stopById, stopCatalog, stopsNear } from './network.ts'
 import { plan } from './planner.ts'
 import { platform } from './platform.ts'
 import { store } from './store.ts'
@@ -148,6 +148,12 @@ function loadArrivals(stopId: string): Promise<StopArrivals> {
 
 // ── Requests ─────────────────────────────────────────────────────────────────
 
+/** The stop catalogue, once the saved copy (on the first visit: the site's own data) has loaded. */
+async function readyCatalog() {
+  if (!stopCatalog()) await loadSavedNetwork()
+  return stopCatalog()
+}
+
 const isRoute = (v: string | null): v is string => !!v && /^[0-9A-Za-z]{1,8}$/.test(v)
 const isDir = (v: string | null): v is Direction => v === '0' || v === '1'
 const isStopId = (v: string | null): v is string => !!v && /^\d{1,9}$/.test(v)
@@ -188,11 +194,12 @@ switch (path) {
     case '/api/stop': {
       const id = q.get('id')
       if (!isStopId(id)) return reply(400, { error: 'id gerekli' })
+      await readyCatalog()
       return reply(200, await loadArrivals(id))
     }
 
     case '/api/stops': {
-      const catalog = stopCatalog()
+      const catalog = await readyCatalog()
       if (!catalog) return reply(503, { error: 'Durak listesi hazırlanıyor, birazdan tekrar dene.' })
       return reply(200, catalog.stops, 3600)
     }
@@ -204,12 +211,12 @@ switch (path) {
       if (lat === null || lng === null) return reply(400, { error: 'lat ve lng gerekli' })
       const here = { lat, lng }
       let list: NearbyStop[]
-      if (stopCatalog()) {
+      if (await readyCatalog()) {
         list = stopsNear(here, radius)
           .slice(0, 30)
           .map(({ stop, d }) => ({ ...stop, distance: Math.round(d) }))
-      } else {
-        // No catalogue yet (first start): ask the city's own API.
+      } else if (platform().env('ADANA_EMAIL')) {
+        // No catalogue yet (a server's first start): ask the city's own API.
         const raw = await adana.nearbyStops(lat, lng)
         list = raw
           .map((s) => ({ id: String(s.Id), name: s.Name.trim(), lat: num(s.Lat) ?? 0, lng: num(s.Lon) ?? 0, routes: [] as string[] }))
@@ -217,6 +224,8 @@ switch (path) {
           .filter((s) => s.distance <= radius)
           .sort((a, b) => a.distance - b.distance)
           .slice(0, 30)
+      } else {
+        return reply(503, { error: 'Durak listesi hazırlanıyor, birazdan tekrar dene.' })
       }
       return reply(200, list)
     }
