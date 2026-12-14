@@ -144,6 +144,22 @@ Ham veriler 60 gün tutulur. Toplayıcı yükü sınırlı tutar: izlenen (ekran
 
 **5. Harita işaretçileri** (`src/map/transitMap.ts`). Her otobüs hat renginde bir disk (5 haneli hatlarda hap), üzerinde hat numarası ve yönünü gösteren bir burun. Yeni konum geldiğinde işaretçi 1,6 sn'de **güzergâh boyunca** kayar (köşe kesmez). Duraklar güzergâh renginde halka; seçili araçta geçilen duraklar soluklaşır, aracın önündeki yol koyu renkle vurgulanır. Genel durak kataloğu yalnızca sokak ölçeğinde (zoom ≥ 14,6) çizilir.
 
+## Mobil uygulama (Flutter)
+
+`mobile/` klasöründe iPhone ve Android için Flutter uygulaması var. Her telefonda iOS görünümündedir; web ile aynı Liquid Glass panelleri, renkleri ve açık/koyu temayı kullanır. Harita yine ücretsiz OpenFreeMap'tir (MapLibre).
+
+**Motor tek:** uygulama, web sitesinin motorunu (`server/` + `src/engine/core.ts`) görünmeyen bir WebView'de çalıştırır. Varış tahmini, araç durumları, trafik ve öğrenilen süreler iki yerde ayrı ayrı yazılmaz; motorda yapılan bir düzeltme web'e de mobile de gelir.
+
+- `npm run engine` motoru tek dosya olarak `mobile/assets/engine/engine.js`'e derler (`src/engine/embed.ts`). Motor kodu değişince bunu çalıştırıp uygulamayı yeniden derle.
+- WebView'in adresi yayındaki sitedir; hat/durak verisi oradan gelir (her gece yenilenir). Kentkart da bu `https` kaynağını kabul eder.
+- Uygulamanın kendi kodu `mobile/lib/` altındadır: `engine/` (WebView köprüsü), `map/` (harita ve sahne), `screens/` (Yakınımda, Hatlar, Favoriler, hat, durak), `widgets/glass.dart` (cam paneller).
+
+```bash
+cd mobile && flutter run
+```
+
+iOS 16 ve üstü gerekir. Henüz yok: rota planlayıcı, "Bu otobüsteyim" yolculuk modu, şehir haritası ve bildirimler (bildirimler ikinci aşamada Firebase ile gelecek).
+
 ## Proje yapısı
 
 ```
@@ -160,7 +176,8 @@ server/collector.ts  Arka plan yoklayıcı
 server/store.ts    Öğrenilen veriler (arka uç: server/sqlite.ts ya da tarayıcıda bellek + IndexedDB)
 server/platform.ts Motorun çalıştığı yere bağlı kısımlar (Node: server/node.ts, tarayıcı: src/engine/worker.ts)
 server/routes.ts   /api/* yanıtları (HTTP'den bağımsız); server/api.ts bunu HTTP'ye sarar
-src/engine/        Sunucusuz yayın: tarayıcıdaki motor (Web Worker) ve istemcisi
+src/engine/        Sunucusuz motor: core.ts; web'de Web Worker (worker.ts), mobilde WebView (embed.ts)
+mobile/            Flutter uygulaması (iPhone ve Android)
 scripts/build-data.ts  public/data/ (hat listesi, ağ, duraklar) üretir: npm run data
 src/components/liquid-glass/   Liquid Glass UI (shadcn ile kuruldu, dosyalar değiştirilmeden)
 ```
