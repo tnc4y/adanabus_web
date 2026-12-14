@@ -96,6 +96,7 @@ function loadArrivals(stopId: string): Promise<StopArrivals> {
     const json = await kk.arrivals(stopId)
     const info = json.stopInfo
     const catalogStop = stopById(stopId)
+    const names = json.routeList?.length ? new Map<string, string>() : new Map((await loadRoutes().catch(() => [])).map((r) => [r.code, r.name]))
     const now = Date.now()
     const arrivals: Arrival[] = (json.busList ?? [])
       .map((b): Arrival | null => {
@@ -136,11 +137,14 @@ function loadArrivals(stopId: string): Promise<StopArrivals> {
       },
       arrivals,
       planned: plannedAt(stopId, new Set(arrivals.map((a) => a.vehicleId)), now),
-      routes: (json.routeList ?? []).map((r) => ({
-        code: r.displayRouteCode,
-        name: (r.headSign || r.name || '').trim(),
-        dir: r.direction === '1' ? '1' : r.direction === '0' ? '0' : '',
-      })),
+      routes: json.routeList?.length
+        ? json.routeList.map((r) => ({
+            code: r.displayRouteCode,
+            name: (r.headSign || r.name || '').trim(),
+            dir: r.direction === '1' ? '1' : r.direction === '0' ? '0' : '',
+          }))
+        : // Kentkart found nothing for this stop right now: the lines our catalogue knows stop here.
+          (catalogStop?.routes ?? []).map((code) => ({ code, name: names.get(code) ?? '', dir: '' as const })),
       updatedAt: now,
     }
   })

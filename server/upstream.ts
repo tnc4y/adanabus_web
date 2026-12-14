@@ -139,7 +139,11 @@ export type KkPath = {
 
 type KkResult = { result?: { code: number; message: string } }
 
-async function kentkart<T extends KkResult>(path: string, params: Record<string, string>): Promise<T> {
+/**
+ * Asks Kentkart. With `noneIsEmpty`, its "Sonuç Bulunamadı" (nothing found: e.g. no bus is
+ * heading for a stop right now) is an empty answer rather than an error.
+ */
+async function kentkart<T extends KkResult>(path: string, params: Record<string, string>, noneIsEmpty = false): Promise<T> {
   const token = env('KENTKART_TOKEN') || KENTKART_CLIENT_TOKEN
   const url = new URL(`${KENTKART}/${path}`)
   url.search = new URLSearchParams({ region: REGION, lang: 'tr', authType: '3', token, ...params }).toString()
@@ -149,7 +153,10 @@ async function kentkart<T extends KkResult>(path: string, params: Record<string,
       const res = await fetchWithTimeout(url.toString(), { headers: { Accept: 'application/json' } })
       if (!res.ok) throw new Error(`Kentkart ${path}: ${res.status}`)
       const json = (await res.json()) as T
-      if (json.result && json.result.code !== 0) throw new Error(`Kentkart ${path}: ${json.result.message}`)
+      if (json.result && json.result.code !== 0) {
+        if (noneIsEmpty && /bulunamad/i.test(json.result.message ?? '')) return {} as T
+        throw new Error(`Kentkart ${path}: ${json.result.message}`)
+      }
       return json
     } catch (error) {
       lastError = error
@@ -183,7 +190,7 @@ export const kk = {
         busList?: KkBus[]
         routeList?: { displayRouteCode: string; name: string; headSign: string; direction: string }[]
       }
-    >('nearest/bus', { busStopId: stopId }),
+    >('nearest/bus', { busStopId: stopId }, true),
 }
 
 /** Runs `fn` over `items` with at most `limit` in flight. */
